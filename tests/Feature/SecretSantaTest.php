@@ -1,0 +1,196 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Participant;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+class SecretSantaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    #[Test]
+    public function registration_issues_a_one_time_token_and_rejects_duplicate_email(): void
+    {
+        $registration = ['name' => 'Ana da Silva', 'email' => 'Ana@example.com'];
+
+        $this->post(route('participants.store'), $registration)->assertRedirectToRoute('participants.token');
+        $tokenPage = $this->get(route('participants.token'))->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        self::assertSame(1, preg_match('/id="issued-token" type="text" value="([0-9]{4})"/', $tokenPage->getContent(), $matches));
+
+        $token = $matches[1];
+        $this->assertDatabaseHas('participants', [
+            'name' => 'Ana da Silva',
+            'email' => 'ana@example.com',
+            'token_hash' => hash_hmac('sha256', 'amigo-secreto:'.$token, (string) config('app.key')),
+        ]);
+
+        $this->get(route('participants.token'))->assertRedirectToRoute('participants.register');
+        $this->from(route('participants.register'))
+            ->post(route('participants.store'), ['name' => 'Outra Ana', 'email' => 'ana@example.com'])
+            ->assertRedirectToRoute('participants.register')
+            ->assertSessionHasErrors('email');
+        $this->assertDatabaseCount('participants', 1);
+
+        $this->post(route('participants.reveal'), ['token' => $token])
+            ->assertOk()
+            ->assertSee('Sorteio pendente')
+            ->assertSee('Ana da Silva');
+    }
+
+    #[Test]
+    public function invalid_tokens_are_rejected_without_flashing_the_input(): void
+    {
+        $this->from(route('participants.consult'))
+            ->post(route('participants.reveal'), ['token' => 'invalid'])
+            ->assertRedirectToRoute('participants.consult')
+            ->assertSessionHasErrors('token')
+            ->assertSessionMissing('_old_input.token');
+
+        $this->from(route('participants.consult'))
+            ->post(route('participants.reveal'), ['token' => '9110'])
+            ->assertRedirectToRoute('participants.consult')
+            ->assertSessionHasErrors(['token' => 'Token não encontrado. Confira o código salvo no cadastro.'])
+            ->assertSessionMissing('_old_input.token');
+    }
+
+    #[Test]
+    public function previously_issued_tokens_still_work_when_pasted(): void
+    {
+        $token = str_repeat('b', 32);
+        Participant::factory()->create(['name' => 'Inscrição anterior', 'token_hash' => hash('sha256', $token)]);
+
+        $this->post(route('participants.reveal'), ['token' => implode('-', str_split(strtoupper($token), 8))])
+            ->assertOk()
+            ->assertSee('Inscrição anterior');
+    }
+
+    #[Test]
+    public function only_failed_lookups_count_toward_the_attempt_limit(): void
+    {
+        $token = '0027';
+        Participant::factory()->create(['token_hash' => hash_hmac('sha256', 'amigo-secreto:'.$token, (string) config('app.key'))]);
+
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $this->post(route('participants.reveal'), ['token' => $token])->assertOk();
+        }
+
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->post(route('participants.reveal'), ['token' => '0028'])->assertSessionHasErrors('token');
+        }
+
+        $this->post(route('participants.reveal'), ['token' => '0028'])
+            ->assertTooManyRequests()
+            ->assertSee('Muitas tentativas')
+            ->assertHeader('Retry-After');
+    }
+
+    #[Test]
+    public function organizer_can_login_and_only_organizers_can_access_the_panel(): void
+    {
+        $this->get(route('admin.dashboard'))->assertRedirectToRoute('login');
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertRedirectToRoute('login');
+
+        $regularUser = User::factory()->create();
+        $this->post(route('admin.login'), ['email' => $regularUser->email, 'password' => 'password'])
+            ->assertSessionHasErrors('email');
+        $this->assertGuest();
+
+        $this->actingAs($regularUser)->get(route('admin.dashboard'))->assertForbidden();
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertForbidden();
+
+        $organizer = User::factory()->create(['is_admin' => true]);
+        $this->post(route('admin.login'), ['email' => $organizer->email, 'password' => 'password'])
+            ->assertRedirectToRoute('admin.dashboard');
+        $this->assertAuthenticatedAs($organizer);
+        $this->get(route('admin.dashboard'))->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->post(route('admin.logout'))->assertRedirectToRoute('home');
+        $this->assertGuest();
+    }
+
+    #[Test]
+    public function the_admin_command_creates_an_organizer_with_the_chosen_password(): void
+    {
+        $this->artisan('amigo-secreto:admin', ['email' => 'Organizador@example.com'])
+            ->expectsQuestion('Senha do organizador (mínimo de 12 caracteres)', 'minha-senha-forte')
+            ->expectsQuestion('Repita a senha', 'minha-senha-forte')
+            ->assertSuccessful();
+
+        $organizer = User::query()->where('email', 'organizador@example.com')->sole();
+
+        $this->post(route('admin.login'), ['email' => $organizer->email, 'password' => 'minha-senha-forte'])
+            ->assertRedirectToRoute('admin.dashboard');
+        $this->assertAuthenticatedAs($organizer);
+    }
+
+    #[Test]
+    public function draw_requires_confirmation_and_at_least_two_participants(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        Participant::factory()->create();
+
+        $this->from(route('admin.dashboard'))->post(route('admin.draw'))->assertSessionHasErrors('confirmed');
+        $this->from(route('admin.dashboard'))
+            ->post(route('admin.draw'), ['confirmed' => '1'])
+            ->assertSessionHasErrors('draw');
+
+        $this->assertDatabaseHas('secret_santa_event', ['id' => 1, 'drawn_at' => null]);
+    }
+
+    #[Test]
+    public function the_draw_creates_one_cycle_and_only_reveals_the_token_holders_recipient(): void
+    {
+        $token = '0027';
+        $holder = Participant::factory()->create(['name' => 'Patrícia Santos', 'token_hash' => hash_hmac('sha256', 'amigo-secreto:'.$token, (string) config('app.key'))]);
+        foreach (['Ana Martins', 'Bruno Ribeiro', 'Carla Oliveira', 'Daniel Costa'] as $name) {
+            Participant::factory()->create(['name' => $name]);
+        }
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get(route('admin.dashboard'))->assertOk()->assertSee($holder->email)->assertSee('5 participantes cadastrados');
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertRedirectToRoute('admin.dashboard');
+
+        $order = Participant::query()->orderBy('delivery_position')->get();
+        self::assertSame([1, 2, 3, 4, 5], $order->pluck('delivery_position')->all());
+        self::assertSame($order->pluck('id')->skip(1)->push($order[0]->id)->values()->all(), $order->pluck('recipient_id')->all());
+
+        $this->get(route('admin.dashboard'))->assertOk()->assertSee('Ordem de entrega')->assertSeeInOrder($order->pluck('email')->all());
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertSessionHasErrors('draw');
+        self::assertSame($order->pluck('recipient_id', 'id')->all(), Participant::query()->orderBy('delivery_position')->pluck('recipient_id', 'id')->all());
+
+        $this->post(route('admin.logout'))->assertRedirectToRoute('home');
+        $this->get(route('participants.register'))->assertOk()->assertSee('Inscrições encerradas');
+        $this->post(route('participants.store'), ['name' => 'Pessoa atrasada', 'email' => 'late@example.com'])->assertSessionHasErrors('registration');
+        $this->assertDatabaseCount('participants', 5);
+
+        $recipient = $holder->refresh()->recipient;
+        $other = $order->first(fn (Participant $participant): bool => ! in_array($participant->id, [$holder->id, $recipient->id], true));
+        $this->post(route('participants.reveal'), ['token' => $token])
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSee($recipient->name)
+            ->assertDontSee($recipient->email)
+            ->assertDontSee($other->name);
+    }
+
+    #[Test]
+    public function deliveries_follow_the_draw_order_and_reject_stale_confirmations(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        Participant::factory()->count(2)->create();
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertRedirectToRoute('admin.dashboard');
+
+        [$first, $second] = Participant::query()->orderBy('delivery_position')->get()->all();
+        $this->post(route('admin.deliver', $second))->assertSessionHasErrors('delivery');
+        $this->post(route('admin.deliver', $first))->assertRedirectToRoute('admin.dashboard');
+        $this->get(route('admin.dashboard'))->assertOk()->assertSee('1 de 2 presentes entregues');
+        $this->post(route('admin.deliver', $first))->assertSessionHasErrors('delivery');
+        self::assertNull($second->refresh()->delivered_at);
+
+        $this->post(route('admin.deliver', $second))->assertRedirectToRoute('admin.dashboard');
+        $this->get(route('admin.dashboard'))->assertOk()->assertSee('Todos os presentes foram entregues!');
+    }
+}
