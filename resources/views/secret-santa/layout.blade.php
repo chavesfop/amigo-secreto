@@ -6,6 +6,7 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="referrer" content="same-origin">
     <title>@yield('title', 'Amigo Secreto em Família')</title>
+    @stack('metadata')
     <link rel="stylesheet" href="{{ asset('secret-santa.css') }}">
     @stack('scripts')
 </head>

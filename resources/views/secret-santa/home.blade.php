@@ -1,16 +1,33 @@
 @extends('secret-santa.layout')
 
+@push('metadata')
+    <meta name="description" content="Participe do Amigo Secreto da família e descubra quem você vai presentear.">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="pt_BR">
+    <meta property="og:title" content="Amigo Secreto em Família">
+    <meta property="og:description" content="Participe da brincadeira e descubra quem você vai presentear.">
+    <meta property="og:url" content="{{ route('home') }}">
+    <meta property="og:image" content="{{ asset('convite-amigo-secreto.jpg') }}">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Convite do Amigo Secreto em Família com dois presentes embrulhados.">
+@endpush
+
 @section('content')
     <section class="hero">
         <div class="hero-content">
             <div class="event-status"><span aria-hidden="true"></span>{{ $hasDrawn ? 'Sorteio realizado' : 'Inscrições abertas' }}</div>
             <h1>Amigo secreto<br><em>em família.</em></h1>
             <p>{{ $hasDrawn ? 'Chegou a hora de descobrir quem você vai presentear. Tenha seu token em mãos!' : 'Entre na brincadeira, guarde seu token e descubra quem você vai presentear quando o sorteio sair.' }}</p>
-            @if ($hasDrawn)
-                <a class="button button-gold" href="{{ route('participants.consult') }}">Consultar meu sorteio <span aria-hidden="true">→</span></a>
-            @else
-                <a class="button button-gold" href="{{ route('participants.register') }}">Quero participar <span aria-hidden="true">→</span></a>
-            @endif
+            <div class="hero-actions">
+                @if ($hasDrawn)
+                    <a class="button button-gold" href="{{ route('participants.consult') }}">Consultar meu sorteio <span aria-hidden="true">→</span></a>
+                @else
+                    <a class="button button-gold" href="{{ route('participants.register') }}">Quero participar <span aria-hidden="true">→</span></a>
+                @endif
+                <a class="hero-share" href="https://wa.me/?text={{ rawurlencode('Vamos participar do Amigo Secreto em Família? 🎁 '.route('home')) }}">Compartilhar no WhatsApp <span aria-hidden="true">↗</span></a>
+            </div>
         </div>
         <div class="gift-art" aria-hidden="true">
             <div class="art-orbit"></div>
