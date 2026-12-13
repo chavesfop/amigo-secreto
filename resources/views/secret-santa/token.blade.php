@@ -10,7 +10,7 @@
     <section class="panel form-panel">
         <a class="back-link" href="{{ route('home') }}"><span aria-hidden="true">←</span> Início</a>
         <h1>Inscrição confirmada!</h1>
-        <p>Salve este token de quatro dígitos para consultar o sorteio. Ele aparece somente nesta tela.</p>
+        <p>Salve este token de quatro dígitos para consultar o sorteio depois.</p>
         <div class="token-box">
             <label for="issued-token">Seu token pessoal</label>
             <input id="issued-token" type="text" value="{{ $token }}" readonly spellcheck="false">

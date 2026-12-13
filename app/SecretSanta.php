@@ -12,6 +12,8 @@ use Random\Randomizer;
 
 class SecretSanta
 {
+    private const int TOKEN_COUNT = 10_000;
+
     public function hasDrawn(): bool
     {
         return $this->event()->whereNotNull('drawn_at')->exists();
@@ -47,6 +49,28 @@ class SecretSanta
             ->with('recipient:id,name')
             ->where('token_hash', $this->tokenHash($token))
             ->first();
+    }
+
+    /**
+     * @param  array<int, string>  $hashesByParticipant
+     * @return array<int, string>
+     */
+    public function displayTokens(array $hashesByParticipant): array
+    {
+        $pending = array_flip($hashesByParticipant);
+        $tokens = [];
+
+        for ($number = 0; $number < self::TOKEN_COUNT && $pending !== []; $number++) {
+            $token = sprintf('%04d', $number);
+            $hash = $this->tokenHash($token);
+
+            if (isset($pending[$hash])) {
+                $tokens[$pending[$hash]] = $token;
+                unset($pending[$hash]);
+            }
+        }
+
+        return $tokens;
     }
 
     public function removeParticipant(int $participantId): void
@@ -114,7 +138,7 @@ class SecretSanta
             ...Participant::query()->pluck('token_hash')->all(),
             ...DB::table('revoked_participant_tokens')->pluck('token_hash')->all(),
         ], true);
-        $candidates = (new Randomizer(new Secure))->shuffleArray(range(0, 9999));
+        $candidates = (new Randomizer(new Secure))->shuffleArray(range(0, self::TOKEN_COUNT - 1));
 
         foreach ($candidates as $candidate) {
             $token = sprintf('%04d', $candidate);

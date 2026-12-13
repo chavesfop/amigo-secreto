@@ -61,6 +61,7 @@
                         <tr>
                             @if ($hasDrawn)<th scope="col">Ordem</th>@endif
                             <th scope="col">Participante</th>
+                            <th scope="col">Token</th>
                             @if ($hasDrawn)
                                 <th scope="col">Vai presentear</th>
                                 <th scope="col">Entrega</th>
@@ -74,6 +75,13 @@
                             <tr @class(['active-row' => $next?->id === $participant->id])>
                                 @if ($hasDrawn)<td>{{ $participant->delivery_position }}</td>@endif
                                 <th scope="row">{{ $participant->name }} <small>{{ $participant->email }}</small></th>
+                                <td>
+                                    @if (isset($tokensByParticipant[$participant->id]))
+                                        <code>{{ $tokensByParticipant[$participant->id] }}</code>
+                                    @else
+                                        <span>Indisponível</span>
+                                    @endif
+                                </td>
                                 @if ($hasDrawn)
                                     <td>{{ $participant->recipient->name }}</td>
                                     <td>

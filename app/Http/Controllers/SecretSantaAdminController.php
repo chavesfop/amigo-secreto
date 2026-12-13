@@ -10,10 +10,10 @@ use Illuminate\Http\Response;
 
 class SecretSantaAdminController extends Controller
 {
-    public function index(): Response
+    public function index(SecretSanta $event): Response
     {
         $participants = Participant::query()
-            ->select('id', 'name', 'email', 'recipient_id', 'delivery_position', 'delivered_at')
+            ->select('id', 'name', 'email', 'token_hash', 'recipient_id', 'delivery_position', 'delivered_at')
             ->with('recipient:id,name')
             ->orderBy('delivery_position')
             ->orderBy('name')
@@ -25,6 +25,7 @@ class SecretSantaAdminController extends Controller
 
         return response()->view('secret-santa.admin', [
             'participants' => $participants,
+            'tokensByParticipant' => $event->displayTokens($participants->pluck('token_hash', 'id')->all()),
             'hasDrawn' => $hasDrawn,
             'next' => $next,
             'deliveredCount' => $participants->whereNotNull('delivered_at')->count(),

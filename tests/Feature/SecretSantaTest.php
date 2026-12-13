@@ -127,6 +127,34 @@ class SecretSantaTest extends TestCase
     }
 
     #[Test]
+    public function only_the_organizer_can_see_existing_four_digit_tokens_in_the_participant_list(): void
+    {
+        foreach (['Ana' => '0042', 'Bruno' => '9876'] as $name => $token) {
+            Participant::factory()->create([
+                'name' => $name,
+                'token_hash' => hash_hmac('sha256', 'amigo-secreto:'.$token, (string) config('app.key')),
+            ]);
+        }
+        Participant::factory()->create(['name' => 'Carla', 'token_hash' => hash('sha256', str_repeat('b', 32))]);
+
+        $this->get(route('admin.dashboard'))->assertRedirectToRoute('login');
+        $this->get(route('participants.consult'))->assertOk()->assertDontSee('<code>0042</code>', false);
+        $this->actingAs(User::factory()->create())->get(route('admin.dashboard'))->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertSeeInOrder(['Ana', '<code>0042</code>', 'Bruno', '<code>9876</code>', 'Carla', 'Indisponível'], false);
+
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertRedirectToRoute('admin.dashboard');
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee('<code>0042</code>', false)
+            ->assertSee('<code>9876</code>', false);
+    }
+
+    #[Test]
     public function organizer_can_remove_a_participant_before_the_draw_and_revoke_their_token(): void
     {
         $token = '0027';
