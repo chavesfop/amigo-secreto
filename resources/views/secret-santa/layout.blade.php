@@ -7,7 +7,7 @@
     <meta name="referrer" content="same-origin">
     <title>@yield('title', 'Amigo Secreto em Família')</title>
     @stack('metadata')
-    <link rel="stylesheet" href="{{ asset('secret-santa.css') }}">
+    <link rel="stylesheet" href="{{ asset('secret-santa.css') }}?v=revelacao">
     @stack('scripts')
 </head>
 <body>

@@ -38,6 +38,7 @@ class SecretSantaTest extends TestCase
         $this->post(route('participants.reveal'), ['token' => $token])
             ->assertOk()
             ->assertSee('Sorteio pendente')
+            ->assertDontSee('Abrir meu presente')
             ->assertSee('Ana da Silva');
     }
 
@@ -261,7 +262,8 @@ class SecretSantaTest extends TestCase
         $this->post(route('participants.reveal'), ['token' => $token])
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertSee($recipient->name)
+            ->assertSee('<details class="reveal-details">', false)
+            ->assertSeeInOrder(['Abrir meu presente', 'Seu amigo secreto é…', $recipient->name])
             ->assertDontSee($recipient->email)
             ->assertDontSee($other->name);
     }
