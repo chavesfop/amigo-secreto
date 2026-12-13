@@ -49,6 +49,21 @@ class SecretSanta
             ->first();
     }
 
+    public function removeParticipant(int $participantId): void
+    {
+        $this->mutate(function () use ($participantId): void {
+            if ($this->hasDrawn()) {
+                throw ValidationException::withMessages(['removal' => 'Só é possível remover participantes antes do sorteio.']);
+            }
+
+            $participant = Participant::query()->findOrFail($participantId);
+
+            DB::table('revoked_participant_tokens')->insert(['token_hash' => $participant->token_hash]);
+
+            $participant->delete();
+        });
+    }
+
     public function draw(): void
     {
         $this->mutate(function (): void {
@@ -95,7 +110,10 @@ class SecretSanta
 
     private function availableToken(): string
     {
-        $issuedHashes = array_fill_keys(Participant::query()->pluck('token_hash')->all(), true);
+        $issuedHashes = array_fill_keys([
+            ...Participant::query()->pluck('token_hash')->all(),
+            ...DB::table('revoked_participant_tokens')->pluck('token_hash')->all(),
+        ], true);
         $candidates = (new Randomizer(new Secure))->shuffleArray(range(0, 9999));
 
         foreach ($candidates as $candidate) {

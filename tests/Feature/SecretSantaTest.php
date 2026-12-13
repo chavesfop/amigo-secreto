@@ -127,6 +127,68 @@ class SecretSantaTest extends TestCase
     }
 
     #[Test]
+    public function organizer_can_remove_a_participant_before_the_draw_and_revoke_their_token(): void
+    {
+        $token = '0027';
+        $participant = Participant::factory()->create([
+            'token_hash' => hash_hmac('sha256', 'amigo-secreto:'.$token, (string) config('app.key')),
+        ]);
+        $removeUrl = route('admin.participants.destroy', $participant);
+
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        $this->get(route('admin.dashboard'))
+            ->assertOk()
+            ->assertSee($removeUrl)
+            ->assertSee('Confirmar remoção');
+
+        $this->post($removeUrl, ['_method' => 'DELETE'])
+            ->assertRedirectToRoute('admin.dashboard')
+            ->assertSessionHas('status', 'Participante removido.');
+
+        $this->assertModelMissing($participant);
+        $this->assertDatabaseHas('revoked_participant_tokens', ['token_hash' => $participant->token_hash]);
+        $this->get(route('admin.dashboard'))->assertOk()->assertDontSee($participant->email);
+        $this->delete($removeUrl)->assertNotFound();
+
+        $this->post(route('participants.reveal'), ['token' => $token])->assertSessionHasErrors('token');
+        $this->post(route('participants.store'), ['name' => $participant->name, 'email' => $participant->email])
+            ->assertRedirectToRoute('participants.token');
+
+        $this->assertDatabaseMissing('participants', ['token_hash' => $participant->token_hash]);
+    }
+
+    #[Test]
+    public function only_organizers_can_remove_participants(): void
+    {
+        $participant = Participant::factory()->create();
+        $removeUrl = route('admin.participants.destroy', $participant);
+
+        $this->delete($removeUrl)->assertRedirectToRoute('login');
+        $this->actingAs(User::factory()->create())->delete($removeUrl)->assertForbidden();
+
+        $this->assertModelExists($participant);
+        $this->assertDatabaseEmpty('revoked_participant_tokens');
+    }
+
+    #[Test]
+    public function organizer_cannot_remove_participants_after_the_draw(): void
+    {
+        $this->actingAs(User::factory()->create(['is_admin' => true]));
+        [$participant, $other] = Participant::factory()->count(2)->create()->all();
+        $this->post(route('admin.draw'), ['confirmed' => '1'])->assertRedirectToRoute('admin.dashboard');
+
+        $removeUrl = route('admin.participants.destroy', $participant);
+        $this->get(route('admin.dashboard'))->assertOk()->assertDontSee($removeUrl);
+        $this->from(route('admin.dashboard'))->delete($removeUrl)
+            ->assertRedirectToRoute('admin.dashboard')
+            ->assertSessionHasErrors('removal');
+
+        self::assertSame($other->id, $participant->refresh()->recipient_id);
+        self::assertSame($participant->id, $other->refresh()->recipient_id);
+        $this->assertDatabaseEmpty('revoked_participant_tokens');
+    }
+
+    #[Test]
     public function draw_requires_confirmation_and_at_least_two_participants(): void
     {
         $this->actingAs(User::factory()->create(['is_admin' => true]));

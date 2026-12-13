@@ -42,6 +42,13 @@ class SecretSantaAdminController extends Controller
         return to_route('admin.dashboard')->with('status', 'Sorteio realizado. Os participantes já podem consultar o resultado.');
     }
 
+    public function destroy(Participant $participant, SecretSanta $event): RedirectResponse
+    {
+        $event->removeParticipant($participant->id);
+
+        return to_route('admin.dashboard')->with('status', 'Participante removido.');
+    }
+
     public function deliver(Participant $participant, SecretSanta $event): RedirectResponse
     {
         $event->deliver($participant->id);

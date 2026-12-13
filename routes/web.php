@@ -23,6 +23,7 @@ Route::prefix('admin')->group(function (): void {
 
     Route::middleware(['auth', 'can:manage-secret-santa'])->group(function (): void {
         Route::get('/', [SecretSantaAdminController::class, 'index'])->name('admin.dashboard');
+        Route::delete('/participantes/{participant}', [SecretSantaAdminController::class, 'destroy'])->name('admin.participants.destroy');
         Route::post('/sortear', [SecretSantaAdminController::class, 'draw'])->name('admin.draw');
         Route::post('/entregas/{participant}', [SecretSantaAdminController::class, 'deliver'])->name('admin.deliver');
         Route::post('/sair', [AdminSessionController::class, 'destroy'])->name('admin.logout');

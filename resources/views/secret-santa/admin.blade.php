@@ -56,7 +56,7 @@
             <p>Nenhuma inscrição por enquanto.</p>
         @else
             <div class="table-scroll" role="region" aria-label="Lista de participantes" tabindex="0">
-                <table>
+                <table @class(['participant-list' => ! $hasDrawn])>
                     <thead>
                         <tr>
                             @if ($hasDrawn)<th scope="col">Ordem</th>@endif
@@ -64,6 +64,8 @@
                             @if ($hasDrawn)
                                 <th scope="col">Vai presentear</th>
                                 <th scope="col">Entrega</th>
+                            @else
+                                <th scope="col">Ações</th>
                             @endif
                         </tr>
                     </thead>
@@ -82,6 +84,18 @@
                                         @else
                                             <span class="pill">Pendente</span>
                                         @endif
+                                    </td>
+                                @else
+                                    <td>
+                                        <details class="remove-participant">
+                                            <summary aria-label="Remover {{ $participant->name }}">Remover</summary>
+                                            <form method="post" action="{{ route('admin.participants.destroy', $participant) }}">
+                                                @csrf
+                                                @method('DELETE')
+                                                <p>Remover <strong>{{ $participant->name }}</strong>? O token será invalidado.</p>
+                                                <button type="submit" class="button button-danger">Confirmar remoção</button>
+                                            </form>
+                                        </details>
                                     </td>
                                 @endif
                             </tr>
